@@ -215,8 +215,10 @@ def forecast(games):
 
 
 def main():
-    in_dir = os.environ.get('INPUT_DIR', '/input')
-    out_dir = os.environ.get('OUTPUT_DIR', '/output')
+    in_dir = (os.environ.get('MAKEFUN_INPUT_DIR') or os.environ.get('INPUT_DIR')
+              or '/input')
+    out_dir = (os.environ.get('MAKEFUN_OUTPUT_DIR') or os.environ.get('OUTPUT_DIR')
+               or '/output')
     os.makedirs(out_dir, exist_ok=True)
     for name in sorted(os.listdir(in_dir)):
         if not name.endswith('.in'):
