@@ -34,20 +34,25 @@ DEN = [0.0] + [sum(W[:k]) for k in range(1, 11)]
 def slope_of(dv):
     n = len(dv)
     ys = [math.log1p(x) for x in dv]
-    xs = list(range(n))
-    mx_ = sum(xs) / n
+    mx_ = (n - 1) / 2.0
     my_ = sum(ys) / n
-    sxx = sum((x - mx_) ** 2 for x in xs)
-    return sum((x - mx_) * (y - my_) for x, y in zip(xs, ys)) / sxx if sxx else 0.0
+    sxx = sum((i - mx_) ** 2 for i in range(n))
+    if sxx == 0:
+        return 0.0
+    return sum((i - mx_) * (y - my_) for i, y in enumerate(ys)) / sxx
 
 
 def week_feats(games):
     nd = len(games[0]['daily_visits'])
-    tot = [sum(g['daily_visits'][d] for g in games) for d in range(nd)]
-    if len(tot) >= 14:
+    tot = [0] * nd
+    for g in games:
+        for d, val in enumerate(g['daily_visits']):
+            tot[d] += val
+    if nd >= 14:
         drift_tot = sum(tot[-7:]) / max(sum(tot[:7]), 1)
     else:
-        drift_tot = sum(tot[len(tot) // 2:]) / max(sum(tot[:len(tot) // 2]), 1)
+        h = nd // 2
+        drift_tot = sum(tot[h:]) / max(sum(tot[:h]), 1)
     ratios = []
     for g in games:
         if g['visits'] >= 25000:
@@ -74,20 +79,29 @@ def raw_feats(g):
     slf = slope_of(dv[:7]) if n >= 7 else sl
     fav_r = g['favorites'] / v if v else 0.0
     var = sum((x - mall) ** 2 for x in dv) / n if mall > 0 else 0.0
-    return {
-        'lv': math.log10(v + 1), 'fav_r': fav_r * 10, 'sess': g['avg_session_min'] / 10.0,
-        'lage': math.log10(g['days_since_release']), 'llast': math.log10(dv[-1] + 1),
-        'lm3': math.log10(m3 + 1), 'lm7': math.log10(m7 + 1), 'slope': sl * 4,
+    d = {
+        'lv': math.log10(v + 1),
+        'fav_r': fav_r * 10,
+        'sess': g['avg_session_min'] / 10.0,
+        'lage': math.log10(max(g['days_since_release'], 1)),
+        'llast': math.log10(dv[-1] + 1),
+        'lm3': math.log10(m3 + 1),
+        'lm7': math.log10(m7 + 1),
+        'slope': sl * 4,
         'lratio': math.log(max(m7 / f7, 0.05)) if f7 > 0 else 2.0,
         'spike': mx / mall if mall > 0 else 0.0,
         'cv': math.sqrt(var) / mall if mall > 0 else 0.0,
-        'sl7': sl7 * 4, 'slf': slf * 4, 'accel': (sl7 - slf) * 4,
+        'sl7': sl7 * 4,
+        'slf': slf * 4,
+        'accel': (sl7 - slf) * 4,
         'last_m7': dv[-1] / m7 if m7 > 0 else 0.0,
         'needlog': math.log(max(need / 30.0, 1) / max(m3, 1)),
         'zeros': sum(1 for x in dv if x == 0),
         'maxpos': dv.index(mx) / max(n - 1, 1),
-        **{f'proj{lam}': math.log10(max(m3, 1) * S[lam] / max(need, 1)) for lam in DECAYS},
     }
+    for lam in DECAYS:
+        d[f'proj{lam}'] = math.log10(max(m3, 1) * S[lam] / max(need, 1))
+    return d
 
 
 def build_features(games):
@@ -97,18 +111,17 @@ def build_features(games):
     for key in ['slope', 'lm3', 'llast', 'fav_r', 'sess']:
         vals = sorted(rf[g['id']][key] for g in elig)
         pos = {}
-        for i2, val in enumerate(vals):
-            pos[val] = i2 / max(len(vals) - 1, 1)
+        for i, val in enumerate(vals):
+            pos[val] = i / max(len(vals) - 1, 1)
         for g in elig:
             rf[g['id']]['pct_' + key] = pos[rf[g['id']][key]]
     X = []
     for g in elig:
-        r = rf[g['id']]
-        d = dict(r)
+        d = dict(rf[g['id']])
         d['drift_tot'] = (drift_tot - 1) * 3
         d['drift_est'] = (drift_est - 1) * 3
-        d['slope_x_drift'] = r['slope'] * (drift_tot - 1) * 3
-        d['needlog_x_drift'] = r['needlog'] * (drift_tot - 1)
+        d['slope_x_drift'] = d['slope'] * (drift_tot - 1) * 3
+        d['needlog_x_drift'] = d['needlog'] * (drift_tot - 1)
         X.append([d[k] for k in KEYS])
     return elig, X, drift_tot, drift_est
 
